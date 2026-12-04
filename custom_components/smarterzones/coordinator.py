@@ -101,6 +101,9 @@ class SmarterZonesManager:
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self.entry = entry
+        # Registry id of the controller device, set during setup; zone devices
+        # link to it.
+        self.hub_device_id: str | None = None
         self._unsubs: list = []
         # The config can't change while this manager runs: saving options
         # reloads the entry, which builds a new manager. So read it once.

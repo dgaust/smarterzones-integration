@@ -10,7 +10,7 @@ to drive each zone. It started life as the `smarterzones` AppDaemon app and was
 rebuilt into a full UI-configurable integration (hub device + per-zone
 sub-devices, config flow, no helper entities).
 
-- Integration version: see `custom_components/smarterzones/manifest.json` (`2.11.0`).
+- Integration version: see `custom_components/smarterzones/manifest.json` (`2.11.1`).
 - Card version: see `CARD_VERSION` in
   `custom_components/smarterzones/www/smarterzones-zone-card.js` (`1.19.1`)
   — **also mirrored as `CARD_VERSION` in `const.py`**, which cache-busts the
@@ -59,6 +59,18 @@ README.md                            user-facing docs
   - `binary_sensor`: Zone open (device_class opening) + Conditions met
   - `sensor`: Projected status (enum), Cooling/Heating comfort range,
     Current temperature, Current humidity (only if a humidity sensor is configured)
+- **Device links (HA 2026.12+)**: zone devices sit under the hub. HA 2026.12 made
+  `DeviceInfo` a dataclass and deprecated `via_device` (an identifier tuple) for
+  `via_device_id` (the parent's *registry id*). When HA can't attribute a
+  `via_device` call to the integration (entity adds in background tasks) it
+  **refuses the entity** with a RuntimeError — that left random zone switches as
+  `unavailable` "restored" placeholders, shown greyed out on the card. So:
+  `__init__._async_hub_device_id` registers the hub via
+  `async_get_or_create_from_info` (falling back to `async_get_or_create(**info)`
+  on older HA) and stores its id as `manager.hub_device_id`; `zone_device_info`
+  uses `via_device_id` when `DeviceInfo` has that field, else `via_device`.
+  Never pass `via_device` on new HA, and never unpack a `DeviceInfo` with `**`
+  there (dict-style use is deprecated too).
 - **`SmarterZonesManager`** (`coordinator.py`) holds runtime state in
   `entry.runtime_data`, is event-driven via `async_track_state_change_event`, and
   notifies entities through `register_status_listener` (per zone) and

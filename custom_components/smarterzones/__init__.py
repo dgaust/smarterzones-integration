@@ -54,6 +54,20 @@ async def _async_register_card(hass: HomeAssistant) -> None:
         )
 
 
+def _async_hub_device_id(device_registry, entry: ConfigEntry) -> str:
+    """Register the controller device and return its registry id."""
+    info = hub_device_info(entry.entry_id, entry.title)
+    if hasattr(device_registry, "async_get_or_create_from_info"):
+        device = device_registry.async_get_or_create_from_info(
+            config_entry_id=entry.entry_id, device_info=info
+        )
+    else:  # Home Assistant before device info became a dataclass
+        device = device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id, **info
+        )
+    return device.id
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: SmarterZonesConfigEntry
 ) -> bool:
@@ -63,13 +77,9 @@ async def async_setup_entry(
     manager = SmarterZonesManager(hass, entry)
     entry.runtime_data = manager
 
-    # Create the top-level controller device up front so zone devices can link
-    # to it via `via_device`, even before any entity is added.
-    device_registry = dr.async_get(hass)
-    device_registry.async_get_or_create(
-        config_entry_id=entry.entry_id,
-        **hub_device_info(entry.entry_id, entry.title),
-    )
+    # Create the controller device up front, so zone devices can link to it
+    # (by its registry id) before any entity is added.
+    manager.hub_device_id = _async_hub_device_id(dr.async_get(hass), entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Listeners come up after the platforms so the per-zone number/switch

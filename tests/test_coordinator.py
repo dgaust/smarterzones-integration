@@ -107,8 +107,10 @@ _module("homeassistant.components.http", StaticPathConfig=_Anything)
 _module("voluptuous", Schema=_Schema, Optional=_Marker, Required=_Marker,
         UNDEFINED=object())
 
+import custom_components.smarterzones as PKG  # noqa: E402
 from custom_components.smarterzones import config_flow as CF  # noqa: E402
 from custom_components.smarterzones import coordinator as C  # noqa: E402
+from custom_components.smarterzones import entity as E  # noqa: E402
 
 M = C.SmarterZonesManager
 
@@ -542,6 +544,49 @@ def test_predictive():
     check("room readings are recorded as they arrive", len(m._temp_history.get("z1", [])) == 1)
 
 
+def test_device_links():
+    print("device links (old and new Home Assistant)")
+    zone = {"id": "z1", "name": "Zone 1"}
+    old = E.zone_device_info("entry1", zone, "hub123")
+    check("older HA: zone linked with via_device",
+          old.get("via_device") == ("smarterzones", "entry1") and "via_device_id" not in old)
+
+    class NewDeviceInfo(dict):
+        """Stands in for 2026.12's dataclass DeviceInfo, which has via_device_id."""
+        __dataclass_fields__ = {"identifiers": None, "via_device_id": None}
+
+    real = E.DeviceInfo
+    E.DeviceInfo = NewDeviceInfo
+    try:
+        new = E.zone_device_info("entry1", zone, "hub123")
+        check("2026.12+: zone linked by registry id, never via_device",
+              new.get("via_device_id") == "hub123" and "via_device" not in new)
+        bare = E.zone_device_info("entry1", zone, None)
+        check("2026.12+ without a hub id: no link rather than an error",
+              "via_device_id" not in bare and "via_device" not in bare)
+    finally:
+        E.DeviceInfo = real
+
+    entry = types.SimpleNamespace(entry_id="entry1", title="Hub")
+
+    class NewRegistry:
+        def async_get_or_create_from_info(self, *, config_entry_id, device_info):
+            self.used = "from_info"
+            return types.SimpleNamespace(id="dev-new")
+
+    class OldRegistry:
+        def async_get_or_create(self, *, config_entry_id, **info):
+            self.info = info
+            return types.SimpleNamespace(id="dev-old")
+
+    new_reg, old_reg = NewRegistry(), OldRegistry()
+    check("2026.12+: hub registered from its device info",
+          PKG._async_hub_device_id(new_reg, entry) == "dev-new" and new_reg.used == "from_info")
+    check("older HA: hub registered with keyword arguments",
+          PKG._async_hub_device_id(old_reg, entry) == "dev-old"
+          and old_reg.info.get("name") == "Hub")
+
+
 def test_config_flow():
     print("config flow")
     zones = [{"id": "a", "zone_switch": "switch.x"}, {"id": "b", "zone_switch": "switch.y"}]
@@ -567,7 +612,8 @@ def test_config_flow():
 for test in [test_numbers, test_setpoint_bound, test_base_memory, test_stop_switches,
              test_restore_check, test_retries, test_zone_decisions,
              test_offsets_and_targets, test_condition_debounce, test_trigger,
-             test_event_routing_and_lock, test_predictive, test_config_flow]:
+             test_event_routing_and_lock, test_predictive, test_device_links,
+             test_config_flow]:
     test()
 
 print(f"\n{failures} FAILURE(S)" if failures else "\nall tests passed")
